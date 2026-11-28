@@ -12,6 +12,8 @@
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 
 <style>
   :root {
@@ -122,6 +124,24 @@
   #btnMedir  { bottom: calc(210px + env(safe-area-inset-bottom, 0px)); }
   #btnPerto  { bottom: calc(274px + env(safe-area-inset-bottom, 0px)); }
   #barraMedir { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
+  #nav3d { position: absolute; inset: 0; z-index: 1250; }
+  #nav3d[hidden] { display: none; }
+  #navRodape {
+    position: absolute;
+    left: 10px; right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-width: 520px; margin: 0 auto;
+    z-index: 1300;
+    display: flex; justify-content: space-around;
+    background: rgba(20,28,40,.92);
+    color: #fff;
+    padding: 10px 8px;
+    border-radius: 16px;
+    text-align: center;
+  }
+  #navRodape[hidden] { display: none; }
+  #navRodape b { display: block; font-size: 1.25rem; }
+  #navRodape span { font-size: .8rem; opacity: .7; }
   #navBanner {
     position: absolute;
     top: calc(10px + env(safe-area-inset-top, 0px));
@@ -321,6 +341,7 @@
 <body>
 
 <div id="mapa"></div>
+<div id="nav3d" hidden></div>
 
 <div id="topo">
   <form id="formBusca" autocomplete="off">
@@ -342,6 +363,12 @@
 <div id="barraRota" hidden>
   <div><div id="resumoRota"></div><div id="opcoesRota" class="faixa"></div></div>
   <div style="display:flex;flex-direction:column;gap:6px"><button id="btnNavegar">▶ Navegar</button><button id="btnLimparRota">Limpar</button></div>
+</div>
+
+<div id="navRodape" hidden>
+  <div><b id="rodChegada">--:--</b><span>chegada</span></div>
+  <div><b id="rodMin">-</b><span>min</span></div>
+  <div><b id="rodKm">-</b><span>km</span></div>
 </div>
 
 <div id="navBanner" hidden>
@@ -1132,6 +1159,80 @@
   };
   aplicarTema();
 
+  // ---------- Mapa 3D da navegação (MapLibre + OpenFreeMap) ----------
+  let mapa3d = null, carro3d = null, usando3d = false, rumoAtual = 0, posAnt = null;
+
+  function setaManobra(st) {
+    const m = st.maneuver;
+    if (m.type === 'arrive') return '🏁';
+    if (m.type === 'roundabout' || m.type === 'rotary') return '⟳';
+    return { 'left': '↰', 'right': '↱', 'slight left': '↖', 'slight right': '↗', 'sharp left': '↰', 'sharp right': '↱', 'uturn': '↩' }[m.modifier] || '↑';
+  }
+
+  function rumoEntre(a, b) {
+    const r = Math.PI / 180;
+    const y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+    const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  }
+
+  function desenharRota3D() {
+    if (!usando3d || !mapa3d || !mapa3d.isStyleLoaded()) return;
+    const dados = { type: 'Feature', geometry: navRota.geometry };
+    if (mapa3d.getSource('rota')) { mapa3d.getSource('rota').setData(dados); return; }
+    mapa3d.addSource('rota', { type: 'geojson', data: dados });
+    const layout = { 'line-join': 'round', 'line-cap': 'round' };
+    mapa3d.addLayer({ id: 'rota-borda', type: 'line', source: 'rota', layout: layout, paint: { 'line-color': '#0b4f7a', 'line-width': 14 } });
+    mapa3d.addLayer({ id: 'rota-linha', type: 'line', source: 'rota', layout: layout, paint: { 'line-color': '#35b6ff', 'line-width': 9 } });
+  }
+
+  function seguir3D() {
+    if (!usando3d || !navPos) return;
+    mapa3d.easeTo({ center: [navPos.lng, navPos.lat], bearing: rumoAtual, pitch: 60, zoom: 17.5,
+      padding: { top: 220, bottom: 60, left: 0, right: 0 }, duration: 900 });
+  }
+
+  function abrir3D() {
+    usando3d = false;
+    if (typeof maplibregl === 'undefined') return;
+    try {
+      $('nav3d').hidden = false;
+      const inicio = navRota.geometry.coordinates[0];
+      if (!mapa3d) {
+        mapa3d = new maplibregl.Map({
+          container: 'nav3d',
+          style: 'https://tiles.openfreemap.org/styles/liberty',
+          center: inicio, zoom: 17, pitch: 60, bearing: 0
+        });
+        const el = document.createElement('div');
+        el.innerHTML = '<svg viewBox="0 0 40 40" width="46" height="46"><circle cx="20" cy="20" r="18" fill="#2a7de1" stroke="#fff" stroke-width="3"/><path d="M20 8 L29 29 L20 24 L11 29 Z" fill="#fff"/></svg>';
+        carro3d = new maplibregl.Marker({ element: el, rotationAlignment: 'viewport' }).setLngLat(inicio).addTo(mapa3d);
+        mapa3d.on('load', desenharRota3D);
+        mapa3d.on('dragstart', () => {
+          if (navAtiva) { navSeguir = false; $('btnNavSeguir').textContent = '🎯 Seguir'; }
+        });
+      } else {
+        mapa3d.resize();
+      }
+      usando3d = true;
+      desenharRota3D();
+    } catch (err) {
+      $('nav3d').hidden = true;
+      usando3d = false;
+    }
+  }
+
+  function atualizar3D(pos, ll) {
+    if (!usando3d) return;
+    const h = pos.coords.heading;
+    if (h !== null && !isNaN(h) && (pos.coords.speed || 0) > 0.8) rumoAtual = h;
+    else if (posAnt && ll.distanceTo(posAnt) > 6) rumoAtual = rumoEntre(posAnt, ll);
+    if (!posAnt || ll.distanceTo(posAnt) > 6) posAnt = ll;
+    carro3d.setLngLat([ll.lng, ll.lat]);
+    carro3d.setRotation(rumoAtual - mapa3d.getBearing());
+    if (navSeguir) seguir3D();
+  }
+
   // ---------- Modo navegação (GPS + voz em português) ----------
   let rotaIdx = 0, navAtiva = false, navPasso = [], navProx = 1, navId = null, navSeguir = true;
   let navMudo = false, navRota = null, navDest = null, navModo = 'car', navFora = 0, navUltimoRecalc = 0;
@@ -1199,6 +1300,7 @@
       rotasCalc = [navRota];
       linhasRota.forEach(l => l.remove());
       linhasRota = [L.geoJSON(navRota.geometry, { style: { color: '#2a7de1', weight: 6, opacity: 0.9 }, interactive: false }).addTo(mapa)];
+      desenharRota3D();
     } catch (err) {}
   }
 
@@ -1209,6 +1311,7 @@
     if (bolinha) bolinha.remove();
     bolinha = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a7de1', fillOpacity: 1, interactive: false }).addTo(mapa);
     if (navSeguir) mapa.setView(ll, Math.max(mapa.getZoom(), 17));
+    atualizar3D(pos, ll);
 
     const fim = navPasso[navPasso.length - 1].maneuver.location;
     if (ll.distanceTo([fim[1], fim[0]]) < 30) {
@@ -1231,8 +1334,11 @@
     let resta = d;
     for (let k = navProx + 1; k < navPasso.length; k++) resta += navPasso[k].distance;
     const seg = resta / (navRota.distance / navRota.duration);
-    $('navInstrucao').textContent = txt;
-    $('navInfo').textContent = 'Em ' + formatarDist(d) + ' · faltam ' + formatarDist(resta) + ' · ' + formatarTempo(seg) + ' · chega às ' + horaEm(seg);
+    $('navInstrucao').textContent = setaManobra(navPasso[navProx]) + ' ' + txt;
+    $('navInfo').textContent = 'Em ' + formatarDist(d);
+    $('rodChegada').textContent = horaEm(seg);
+    $('rodMin').textContent = Math.max(1, Math.round(seg / 60));
+    $('rodKm').textContent = (resta / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
     navFora = distAteRota(ll) > 50 ? navFora + 1 : 0;
     if (navFora >= 3 && Date.now() - navUltimoRecalc > 20000) recalcular(ll);
@@ -1254,6 +1360,8 @@
     $('navInstrucao').textContent = 'Procurando sinal de GPS...';
     $('navInfo').textContent = '';
     $('btnNavSeguir').textContent = '🎯 Seguindo';
+    $('navRodape').hidden = false;
+    abrir3D();
     falar('Navegação iniciada. ' + textoManobra(navPasso[0]));
     navId = navigator.geolocation.watchPosition(aoMover, () => aviso('Sem sinal de GPS'),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
@@ -1266,6 +1374,8 @@
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     if (!chegou && 'speechSynthesis' in window) speechSynthesis.cancel();
     $('navBanner').hidden = true;
+    $('navRodape').hidden = true;
+    $('nav3d').hidden = true;
     $('topo').style.display = '';
     barraRota.hidden = rotasCalc.length === 0;
   }
@@ -1276,6 +1386,7 @@
     navSeguir = true;
     $('btnNavSeguir').textContent = '🎯 Seguindo';
     if (navPos) mapa.setView(navPos, Math.max(mapa.getZoom(), 17));
+    seguir3D();
   };
   $('btnNavVoz').onclick = () => {
     navMudo = !navMudo;

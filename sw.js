@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir rápido e para a tela aparecer mesmo sem internet.
 // Tenta a internet primeiro (assim as atualizações chegam) e usa o guardado se estiver offline.
-const CACHE = 'meu-mapa-v6';
+const CACHE = 'meu-mapa-v7';
 const ARQUIVOS = [
   './',
   './index.html',
