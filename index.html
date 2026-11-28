@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meu mapa</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f6f5c">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meu mapa">
+
+<!-- Leaflet: a biblioteca que desenha o mapa (gratuita) -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<style>
+  :root {
+    --fundo: #f3f1ec;
+    --painel: #fffdf8;
+    --texto: #23302b;
+    --suave: #6b766f;
+    --destaque: #1f6f5c;
+    --linha: #dcd8cd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #14201c;
+      --painel: #1b2a25;
+      --texto: #e8efe9;
+      --suave: #98a69f;
+      --destaque: #5cc4a6;
+      --linha: #2c3e37;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--fundo);
+    color: var(--texto);
+  }
+  #painel {
+    width: 300px;
+    padding: 18px;
+    background: var(--painel);
+    border-right: 1px solid var(--linha);
+    overflow-y: auto;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .dica { color: var(--suave); font-size: .9rem; margin: 0 0 14px; line-height: 1.4; }
+  button {
+    font: inherit;
+    padding: 7px 12px;
+    border: 1px solid var(--destaque);
+    background: transparent;
+    color: var(--destaque);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--destaque); color: var(--painel); }
+  button:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+  ul { list-style: none; padding: 0; margin: 16px 0 0; }
+  li {
+    padding: 10px 0;
+    border-top: 1px solid var(--linha);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+  }
+  li span { cursor: pointer; flex: 1; }
+  li span:hover { color: var(--destaque); }
+  li button { padding: 2px 8px; font-size: .85rem; }
+  #mapa { flex: 1; }
+
+  @media (max-width: 700px) {
+    body { flex-direction: column-reverse; }
+    #painel { width: 100%; height: 40%; border-right: 0; border-top: 1px solid var(--linha); }
+    #mapa { height: 60%; }
+  }
+</style>
+</head>
+<body>
+
+<div id="painel">
+  <h1>Meu mapa</h1>
+  <p class="dica">Clique em qualquer lugar do mapa para marcar um ponto.</p>
+  <button id="btnLocal">Ir para onde estou</button>
+  <ul id="lista"></ul>
+</div>
+
+<div id="mapa"></div>
+
+<script>
+  // 1) Cria o mapa. [latitude, longitude], nível de zoom
+  //    Começa mostrando o Brasil inteiro; troque pelos números que quiser.
+  const mapa = L.map('mapa').setView([-14.2, -51.9], 4);
+
+  // 2) Camada com as imagens do mapa (OpenStreetMap, gratuito)
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19,
+    subdomains: 'abcd',
+    attribution: '&copy; Contribuidores do OpenStreetMap &copy; CARTO'
+  }).addTo(mapa);
+
+  // 3) Pontos salvos no próprio navegador (ficam lá mesmo se você fechar a página)
+  let pontos = [];
+  try {
+    pontos = JSON.parse(localStorage.getItem('meus-pontos')) || [];
+  } catch (e) {
+    pontos = [];
+  }
+  const marcadores = {};
+
+  function salvar() {
+    try { localStorage.setItem('meus-pontos', JSON.stringify(pontos)); } catch (e) {}
+  }
+
+  function desenhar() {
+    // limpa tudo e desenha de novo
+    Object.values(marcadores).forEach(m => m.remove());
+    const lista = document.getElementById('lista');
+    lista.innerHTML = '';
+
+    pontos.forEach(p => {
+      const m = L.marker([p.lat, p.lng]).addTo(mapa).bindPopup(p.nome);
+      marcadores[p.id] = m;
+
+      const li = document.createElement('li');
+      const nome = document.createElement('span');
+      nome.textContent = p.nome;
+      nome.onclick = () => { mapa.setView([p.lat, p.lng], 15); m.openPopup(); };
+
+      const apagar = document.createElement('button');
+      apagar.textContent = 'Apagar';
+      apagar.onclick = () => {
+        pontos = pontos.filter(x => x.id !== p.id);
+        salvar();
+        desenhar();
+      };
+
+      li.append(nome, apagar);
+      lista.appendChild(li);
+    });
+  }
+
+  // 4) Clique no mapa = novo ponto
+  mapa.on('click', e => {
+    const nome = prompt('Nome deste lugar:');
+    if (!nome) return;
+    pontos.push({ id: Date.now(), nome: nome, lat: e.latlng.lat, lng: e.latlng.lng });
+    salvar();
+    desenhar();
+  });
+
+  // 5) Botão "Ir para onde estou"
+  document.getElementById('btnLocal').onclick = () => {
+    mapa.locate({ setView: true, maxZoom: 16 });
+  };
+  mapa.on('locationerror', () => alert('Não consegui pegar sua localização.'));
+
+  desenhar();
+
+  // 6) Deixa o site instalável como app
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>

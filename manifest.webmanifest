@@ -1,0 +1,14 @@
+{
+  "name": "Meu mapa",
+  "short_name": "Meu mapa",
+  "description": "Meu mapa pessoal com lugares marcados",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14201c",
+  "theme_color": "#1f6f5c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
