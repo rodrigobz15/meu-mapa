@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir rápido e para a tela aparecer mesmo sem internet.
 // Tenta a internet primeiro (assim as atualizações chegam) e usa o guardado se estiver offline.
-const CACHE = 'meu-mapa-v2';
+const CACHE = 'meu-mapa-v6';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -26,9 +26,11 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = e.request.url;
-  // Imagens do mapa e busca de endereços vão direto para a internet
-  if (url.includes('basemaps.cartocdn.com') || url.includes('nominatim.openstreetmap.org')) return;
   if (e.request.method !== 'GET') return;
+  // Só os arquivos do app e do Leaflet ficam guardados.
+  // Imagens do mapa, busca de endereços e rotas vão direto para a internet.
+  const doApp = url.startsWith(self.location.origin) || url.includes('cdnjs.cloudflare.com');
+  if (!doApp) return;
 
   e.respondWith(
     fetch(e.request)
