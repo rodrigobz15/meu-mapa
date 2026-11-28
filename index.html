@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meu mapa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f6f5c">
@@ -10,7 +10,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Meu mapa">
 
-<!-- Leaflet: a biblioteca que desenha o mapa (gratuita) -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 
@@ -22,6 +21,7 @@
     --suave: #6b766f;
     --destaque: #1f6f5c;
     --linha: #dcd8cd;
+    --sombra: 0 2px 10px rgba(0,0,0,.25);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -31,139 +31,479 @@
       --suave: #98a69f;
       --destaque: #5cc4a6;
       --linha: #2c3e37;
+      --sombra: 0 2px 10px rgba(0,0,0,.6);
     }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    display: flex;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     background: var(--fundo);
     color: var(--texto);
+    overflow: hidden;
   }
-  #painel {
-    width: 300px;
-    padding: 18px;
+  #mapa { position: absolute; inset: 0; }
+
+  /* ---------- Barra de busca (topo) ---------- */
+  #topo {
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 10px; right: 10px;
+    z-index: 1100;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+  #formBusca {
+    display: flex;
     background: var(--painel);
-    border-right: 1px solid var(--linha);
-    overflow-y: auto;
+    border-radius: 12px;
+    box-shadow: var(--sombra);
+    overflow: hidden;
   }
-  h1 { font-size: 1.3rem; margin: 0 0 4px; }
-  .dica { color: var(--suave); font-size: .9rem; margin: 0 0 14px; line-height: 1.4; }
-  button {
+  #formBusca input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    padding: 13px 14px;
     font: inherit;
+    font-size: 16px;
+    background: transparent;
+    color: var(--texto);
+  }
+  #formBusca input:focus { outline: none; }
+  #formBusca button {
+    border: 0;
+    background: var(--destaque);
+    color: var(--painel);
+    padding: 0 16px;
+    font: inherit;
+    cursor: pointer;
+  }
+  #resultados {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    background: var(--painel);
+    border-radius: 12px;
+    box-shadow: var(--sombra);
+    overflow: hidden;
+  }
+  #resultados:empty { display: none; }
+  #resultados li {
+    padding: 11px 14px;
+    border-top: 1px solid var(--linha);
+    font-size: .92rem;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #resultados li:first-child { border-top: 0; }
+  #resultados li:hover { background: var(--fundo); }
+  #resultados li.aviso { color: var(--suave); cursor: default; white-space: normal; }
+
+  /* ---------- Botões flutuantes ---------- */
+  .flutuante {
+    position: absolute;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index: 1100;
+    border: 0;
+    background: var(--painel);
+    color: var(--texto);
+    box-shadow: var(--sombra);
+    font: inherit;
+    cursor: pointer;
+  }
+  #btnLista { left: 12px; padding: 12px 18px; border-radius: 26px; font-weight: 600; }
+  #btnLocal { right: 12px; width: 52px; height: 52px; border-radius: 50%; font-size: 1.4rem; }
+  .flutuante:focus-visible, button:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+
+  /* ---------- Painel "Meus lugares" ---------- */
+  #painel {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    max-height: 62%;
+    z-index: 1200;
+    background: var(--painel);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -4px 18px rgba(0,0,0,.3);
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    transform: translateY(105%);
+    transition: transform .25s ease;
+  }
+  #painel.aberto { transform: translateY(0); }
+  .cabecalho { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .cabecalho h2 { font-size: 1.1rem; margin: 0; }
+  .fechar { border: 0; background: transparent; color: var(--suave); font-size: 1.3rem; cursor: pointer; padding: 4px 8px; }
+
+  #filtros { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+  .chip {
+    flex: none;
+    border: 1px solid var(--linha);
+    background: transparent;
+    color: var(--texto);
+    padding: 6px 12px;
+    border-radius: 18px;
+    font: inherit;
+    font-size: .9rem;
+    cursor: pointer;
+  }
+  .chip.ativo { background: var(--destaque); color: var(--painel); border-color: var(--destaque); }
+
+  #lista { list-style: none; margin: 4px 0 0; padding: 0; overflow-y: auto; }
+  #lista li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 0;
+    border-top: 1px solid var(--linha);
+  }
+  #lista .emoji { font-size: 1.3rem; }
+  #lista .nome { flex: 1; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #lista .nome:hover { color: var(--destaque); }
+  #lista .apagar { border: 0; background: transparent; font-size: 1.1rem; cursor: pointer; padding: 4px 8px; }
+  .vazio { color: var(--suave); padding: 14px 0; line-height: 1.4; }
+
+  @media (min-width: 700px) {
+    #painel { left: 12px; right: auto; width: 360px; bottom: 12px; max-height: 70%; border-radius: 18px; }
+  }
+
+  /* ---------- Marcadores ---------- */
+  .pin span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.45);
+    font-size: 18px;
+  }
+  .pin.busca span { background: #555; }
+
+  /* ---------- Janela de novo lugar ---------- */
+  dialog {
+    border: 0;
+    border-radius: 16px;
+    background: var(--painel);
+    color: var(--texto);
+    padding: 20px;
+    width: min(92vw, 380px);
+    box-shadow: var(--sombra);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  dialog h3 { margin: 0 0 12px; }
+  dialog input[type=text] {
+    width: 100%;
+    padding: 11px 12px;
+    font: inherit;
+    font-size: 16px;
+    border: 1px solid var(--linha);
+    border-radius: 8px;
+    background: var(--fundo);
+    color: var(--texto);
+  }
+  .categorias { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .categorias label { cursor: pointer; }
+  .categorias input { position: absolute; opacity: 0; pointer-events: none; }
+  .categorias span {
+    display: inline-block;
     padding: 7px 12px;
+    border: 1px solid var(--linha);
+    border-radius: 18px;
+    font-size: .92rem;
+  }
+  .categorias input:checked + span { background: var(--destaque); color: var(--painel); border-color: var(--destaque); }
+  .categorias input:focus-visible + span { outline: 2px solid var(--destaque); outline-offset: 2px; }
+  .acoes { display: flex; justify-content: flex-end; gap: 8px; }
+  .acoes button {
+    font: inherit;
+    padding: 9px 16px;
+    border-radius: 8px;
+    cursor: pointer;
     border: 1px solid var(--destaque);
     background: transparent;
     color: var(--destaque);
+  }
+  .acoes button.principal { background: var(--destaque); color: var(--painel); }
+  .popup-btn {
+    margin-top: 6px;
+    border: 0;
+    background: #1f6f5c;
+    color: #fff;
+    padding: 6px 10px;
     border-radius: 6px;
     cursor: pointer;
-  }
-  button:hover { background: var(--destaque); color: var(--painel); }
-  button:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
-  ul { list-style: none; padding: 0; margin: 16px 0 0; }
-  li {
-    padding: 10px 0;
-    border-top: 1px solid var(--linha);
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    align-items: center;
-  }
-  li span { cursor: pointer; flex: 1; }
-  li span:hover { color: var(--destaque); }
-  li button { padding: 2px 8px; font-size: .85rem; }
-  #mapa { flex: 1; }
-
-  @media (max-width: 700px) {
-    body { flex-direction: column-reverse; }
-    #painel { width: 100%; height: 40%; border-right: 0; border-top: 1px solid var(--linha); }
-    #mapa { height: 60%; }
+    font: inherit;
   }
 </style>
 </head>
 <body>
 
+<div id="mapa"></div>
+
+<div id="topo">
+  <form id="formBusca" autocomplete="off">
+    <input id="campoBusca" type="search" placeholder="Buscar endereço ou lugar" aria-label="Buscar endereço ou lugar">
+    <button type="submit">Buscar</button>
+  </form>
+  <ul id="resultados"></ul>
+</div>
+
+<button id="btnLista" class="flutuante">☰ Meus lugares</button>
+<button id="btnLocal" class="flutuante" aria-label="Ir para onde estou">🎯</button>
+
 <div id="painel">
-  <h1>Meu mapa</h1>
-  <p class="dica">Clique em qualquer lugar do mapa para marcar um ponto.</p>
-  <button id="btnLocal">Ir para onde estou</button>
+  <div class="cabecalho">
+    <h2>Meus lugares</h2>
+    <button class="fechar" id="btnFechar" aria-label="Fechar">✕</button>
+  </div>
+  <div id="filtros"></div>
   <ul id="lista"></ul>
 </div>
 
-<div id="mapa"></div>
+<dialog id="dialogo">
+  <form id="formPonto">
+    <h3>Novo lugar</h3>
+    <input id="campoNome" type="text" placeholder="Nome do lugar" maxlength="80" required>
+    <div class="categorias" id="opcoesCategoria"></div>
+    <div class="acoes">
+      <button type="button" id="btnCancelar">Cancelar</button>
+      <button type="submit" class="principal">Salvar</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
-  // 1) Cria o mapa. [latitude, longitude], nível de zoom
-  //    Começa mostrando o Brasil inteiro; troque pelos números que quiser.
-  const mapa = L.map('mapa').setView([-14.2, -51.9], 4);
+  // ---------- 1) Categorias: nome, emoji e cor ----------
+  const CATEGORIAS = {
+    favorito: { nome: 'Favorito', emoji: '⭐', cor: '#e0a526' },
+    comida:   { nome: 'Comida',   emoji: '🍔', cor: '#d9534f' },
+    passeio:  { nome: 'Passeio',  emoji: '🌳', cor: '#3f9b57' },
+    casa:     { nome: 'Casa',     emoji: '🏠', cor: '#3b7dd8' },
+    outro:    { nome: 'Outro',    emoji: '📍', cor: '#7b6fb0' }
+  };
 
-  // 2) Camada com as imagens do mapa (OpenStreetMap, gratuito)
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  // ---------- 2) Mapa ----------
+  const mapa = L.map('mapa', { zoomControl: false }).setView([-14.2, -51.9], 4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    subdomains: 'abcd',
-    attribution: '&copy; Contribuidores do OpenStreetMap &copy; CARTO'
+    attribution: '&copy; Contribuidores do OpenStreetMap'
   }).addTo(mapa);
 
-  // 3) Pontos salvos no próprio navegador (ficam lá mesmo se você fechar a página)
+  // ---------- 3) Dados salvos no navegador ----------
   let pontos = [];
-  try {
-    pontos = JSON.parse(localStorage.getItem('meus-pontos')) || [];
-  } catch (e) {
-    pontos = [];
-  }
-  const marcadores = {};
+  try { pontos = JSON.parse(localStorage.getItem('meus-pontos')) || []; } catch (e) { pontos = []; }
+  pontos.forEach(p => { if (!CATEGORIAS[p.categoria]) p.categoria = 'outro'; });
+
+  let filtro = 'todas';
+  let marcadores = {};
+  let marcadorBusca = null;
+  let novoPonto = null; // lugar que está sendo cadastrado
 
   function salvar() {
     try { localStorage.setItem('meus-pontos', JSON.stringify(pontos)); } catch (e) {}
   }
 
+  function icone(cat, classeExtra) {
+    const c = CATEGORIAS[cat];
+    return L.divIcon({
+      className: 'pin ' + (classeExtra || ''),
+      html: '<span style="background:' + c.cor + '">' + c.emoji + '</span>',
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+      popupAnchor: [0, -18]
+    });
+  }
+
+  // ---------- 4) Desenhar marcadores e lista ----------
   function desenhar() {
-    // limpa tudo e desenha de novo
     Object.values(marcadores).forEach(m => m.remove());
+    marcadores = {};
+
+    const visiveis = pontos.filter(p => filtro === 'todas' || p.categoria === filtro);
+
+    visiveis.forEach(p => {
+      const m = L.marker([p.lat, p.lng], { icon: icone(p.categoria) }).addTo(mapa);
+      m.bindPopup(p.nome);
+      marcadores[p.id] = m;
+    });
+
+    // filtros
+    const filtros = document.getElementById('filtros');
+    filtros.innerHTML = '';
+    const opcoes = [['todas', 'Todas']].concat(
+      Object.entries(CATEGORIAS).map(([k, c]) => [k, c.emoji + ' ' + c.nome])
+    );
+    opcoes.forEach(([chave, texto]) => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (filtro === chave ? ' ativo' : '');
+      b.textContent = texto;
+      b.onclick = () => { filtro = chave; desenhar(); };
+      filtros.appendChild(b);
+    });
+
+    // lista
     const lista = document.getElementById('lista');
     lista.innerHTML = '';
-
-    pontos.forEach(p => {
-      const m = L.marker([p.lat, p.lng]).addTo(mapa).bindPopup(p.nome);
-      marcadores[p.id] = m;
-
+    if (visiveis.length === 0) {
+      const v = document.createElement('div');
+      v.className = 'vazio';
+      v.textContent = pontos.length === 0
+        ? 'Nenhum lugar ainda. Toque no mapa para marcar o primeiro.'
+        : 'Nenhum lugar nesta categoria.';
+      lista.appendChild(v);
+    }
+    visiveis.forEach(p => {
       const li = document.createElement('li');
+
+      const em = document.createElement('span');
+      em.className = 'emoji';
+      em.textContent = CATEGORIAS[p.categoria].emoji;
+
       const nome = document.createElement('span');
+      nome.className = 'nome';
       nome.textContent = p.nome;
-      nome.onclick = () => { mapa.setView([p.lat, p.lng], 15); m.openPopup(); };
+      nome.onclick = () => {
+        fecharPainel();
+        mapa.setView([p.lat, p.lng], 16);
+        marcadores[p.id].openPopup();
+      };
 
       const apagar = document.createElement('button');
-      apagar.textContent = 'Apagar';
+      apagar.className = 'apagar';
+      apagar.textContent = '🗑';
+      apagar.setAttribute('aria-label', 'Apagar ' + p.nome);
       apagar.onclick = () => {
+        if (!confirm('Apagar "' + p.nome + '"?')) return;
         pontos = pontos.filter(x => x.id !== p.id);
         salvar();
         desenhar();
       };
 
-      li.append(nome, apagar);
+      li.append(em, nome, apagar);
       lista.appendChild(li);
     });
+
+    document.getElementById('btnLista').textContent = '☰ Meus lugares (' + pontos.length + ')';
   }
 
-  // 4) Clique no mapa = novo ponto
-  mapa.on('click', e => {
-    const nome = prompt('Nome deste lugar:');
-    if (!nome) return;
-    pontos.push({ id: Date.now(), nome: nome, lat: e.latlng.lat, lng: e.latlng.lng });
+  // ---------- 5) Painel ----------
+  const painel = document.getElementById('painel');
+  function fecharPainel() { painel.classList.remove('aberto'); }
+  document.getElementById('btnLista').onclick = () => painel.classList.add('aberto');
+  document.getElementById('btnFechar').onclick = fecharPainel;
+
+  // ---------- 6) Janela de novo lugar ----------
+  const dialogo = document.getElementById('dialogo');
+  const campoNome = document.getElementById('campoNome');
+  const opcoesCat = document.getElementById('opcoesCategoria');
+
+  Object.entries(CATEGORIAS).forEach(([chave, c], i) => {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'categoria';
+    radio.value = chave;
+    if (i === 0) radio.checked = true;
+    const texto = document.createElement('span');
+    texto.textContent = c.emoji + ' ' + c.nome;
+    label.append(radio, texto);
+    opcoesCat.appendChild(label);
+  });
+
+  function abrirDialogo(lat, lng, nomeSugerido) {
+    novoPonto = { lat: lat, lng: lng };
+    campoNome.value = nomeSugerido || '';
+    dialogo.showModal();
+    campoNome.focus();
+  }
+
+  document.getElementById('btnCancelar').onclick = () => dialogo.close();
+
+  document.getElementById('formPonto').addEventListener('submit', e => {
+    e.preventDefault();
+    const nome = campoNome.value.trim();
+    if (!nome || !novoPonto) return;
+    const cat = document.querySelector('input[name=categoria]:checked').value;
+    pontos.push({ id: Date.now(), nome: nome, categoria: cat, lat: novoPonto.lat, lng: novoPonto.lng });
     salvar();
+    if (marcadorBusca) { marcadorBusca.remove(); marcadorBusca = null; }
+    dialogo.close();
     desenhar();
   });
 
-  // 5) Botão "Ir para onde estou"
-  document.getElementById('btnLocal').onclick = () => {
-    mapa.locate({ setView: true, maxZoom: 16 });
-  };
+  // clique no mapa = novo lugar
+  mapa.on('click', e => abrirDialogo(e.latlng.lat, e.latlng.lng, ''));
+
+  // ---------- 7) Busca de endereços ----------
+  const resultados = document.getElementById('resultados');
+
+  function mostrarAviso(texto) {
+    resultados.innerHTML = '';
+    const li = document.createElement('li');
+    li.className = 'aviso';
+    li.textContent = texto;
+    resultados.appendChild(li);
+  }
+
+  function irParaResultado(r) {
+    resultados.innerHTML = '';
+    const lat = parseFloat(r.lat), lng = parseFloat(r.lon);
+    const nome = r.name || r.display_name.split(',')[0];
+    if (marcadorBusca) marcadorBusca.remove();
+    marcadorBusca = L.marker([lat, lng], { icon: icone('outro', 'busca') }).addTo(mapa);
+
+    const caixa = document.createElement('div');
+    const titulo = document.createElement('div');
+    titulo.textContent = r.display_name;
+    const botao = document.createElement('button');
+    botao.className = 'popup-btn';
+    botao.textContent = 'Salvar este lugar';
+    botao.onclick = () => { mapa.closePopup(); abrirDialogo(lat, lng, nome); };
+    caixa.append(titulo, botao);
+
+    marcadorBusca.bindPopup(caixa);
+    mapa.setView([lat, lng], 16);
+    marcadorBusca.openPopup();
+  }
+
+  document.getElementById('formBusca').addEventListener('submit', async e => {
+    e.preventDefault();
+    const texto = document.getElementById('campoBusca').value.trim();
+    if (!texto) return;
+    mostrarAviso('Buscando...');
+    try {
+      const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=pt-BR&q=' + encodeURIComponent(texto);
+      const resp = await fetch(url);
+      const dados = await resp.json();
+      resultados.innerHTML = '';
+      if (dados.length === 0) { mostrarAviso('Nada encontrado. Tente outro nome.'); return; }
+      dados.forEach(r => {
+        const li = document.createElement('li');
+        li.textContent = r.display_name;
+        li.onclick = () => irParaResultado(r);
+        resultados.appendChild(li);
+      });
+    } catch (err) {
+      mostrarAviso('Não consegui buscar agora. Verifique a internet.');
+    }
+  });
+
+  // ---------- 8) Onde estou ----------
+  let bolinha = null;
+  document.getElementById('btnLocal').onclick = () => mapa.locate({ setView: true, maxZoom: 16 });
+  mapa.on('locationfound', e => {
+    if (bolinha) bolinha.remove();
+    bolinha = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a7de1', fillOpacity: 1 }).addTo(mapa);
+  });
   mapa.on('locationerror', () => alert('Não consegui pegar sua localização.'));
 
   desenhar();
 
-  // 6) Deixa o site instalável como app
+  // ---------- 9) App instalável ----------
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

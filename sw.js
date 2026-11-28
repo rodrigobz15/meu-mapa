@@ -1,5 +1,6 @@
-// Guarda os arquivos do app para abrir rápido (e a tela aparecer mesmo sem internet)
-const CACHE = 'meu-mapa-v1';
+// Guarda os arquivos do app para abrir rápido e para a tela aparecer mesmo sem internet.
+// Tenta a internet primeiro (assim as atualizações chegam) e usa o guardado se estiver offline.
+const CACHE = 'meu-mapa-v2';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -19,12 +20,23 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(chaves =>
       Promise.all(chaves.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
+    ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', e => {
-  // Só mexe nos arquivos do app; as imagens do mapa vão direto para a internet
-  if (e.request.url.includes('basemaps.cartocdn.com')) return;
-  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+  const url = e.request.url;
+  // Imagens do mapa e busca de endereços vão direto para a internet
+  if (url.includes('basemaps.cartocdn.com') || url.includes('nominatim.openstreetmap.org')) return;
+  if (e.request.method !== 'GET') return;
+
+  e.respondWith(
+    fetch(e.request)
+      .then(resp => {
+        const copia = resp.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copia));
+        return resp;
+      })
+      .catch(() => caches.match(e.request))
+  );
 });
